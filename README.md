@@ -1,3 +1,5 @@
+> **Fork.** Forked from [`cddlab/boltz_restr`](https://github.com/cddlab/boltz_restr); adds a 3-line backport of upstream 2.2.1 template-path fixes on top of the paper-code-5 (2.2.0) snapshot. See [FORK.md](FORK.md).
+
 # Boltz with Restraint-Guided Inference
 
 This repository provides an extended version of Boltz-1/2 with **restraint-guided inference** .
