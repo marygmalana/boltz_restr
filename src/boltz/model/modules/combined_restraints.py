@@ -41,6 +41,52 @@ class CombinedRestraints:
         self.max_iter = 100
         self.start_sigma = -1.0
 
+        # Per-design restraint-state snapshots for batch-mode inference,
+        # keyed by design id (== YAML stem == Record.id). See snapshot/restore.
+        self._snapshots = {}
+
+    # --- batch-mode singleton isolation (SG batch_v2 patch) -----------------
+    # CombinedRestraints is a process-global singleton whose restraint state is
+    # BUILT during the parse phase but READ during the (later) inference phase.
+    # When one ``boltz predict`` call processes several YAMLs, parse accumulates
+    # every design's state into the singleton, so at inference each design would
+    # otherwise see the wrong (merged / last-parsed) restraints -> IndexError in
+    # get_sites, or, worse, silently inverted stereochemistry. We therefore
+    # reset the state before each design's parse, snapshot it (keyed by design
+    # id) right after parse, and restore that exact per-design state before the
+    # design's inference. This reproduces the one-YAML-per-call state exactly.
+    # Requires ``--preprocessing-threads 1`` so parse runs in the same process
+    # that later reads the snapshot (otherwise snapshots live in dead children).
+    def reset_state(self) -> None:
+        """Clear all restraint state so the next parse builds one design alone."""
+        self.chiral_data = []
+        self.bond_data = []
+        self.angle_data = []
+        self.distance_data = []
+        self.sites = []
+
+    def snapshot(self, design_id: str) -> None:
+        """Save the just-parsed design's restraint state, keyed by design id."""
+        self._snapshots[design_id] = {
+            "chiral_data": list(self.chiral_data),
+            "bond_data": list(self.bond_data),
+            "angle_data": list(self.angle_data),
+            "distance_data": list(self.distance_data),
+            "sites": [list(s) for s in self.sites],
+        }
+
+    def restore(self, design_id: str) -> bool:
+        """Reinstall a design's restraint state before its inference."""
+        snap = self._snapshots.get(design_id)
+        if snap is None:
+            return False
+        self.chiral_data = list(snap["chiral_data"])
+        self.bond_data = list(snap["bond_data"])
+        self.angle_data = list(snap["angle_data"])
+        self.distance_data = list(snap["distance_data"])
+        self.sites = [list(s) for s in snap["sites"]]
+        return True
+
     def set_config(self, config: dict) -> None:
         self.config = config
         self.verbose = config.get("verbose", False)
@@ -57,6 +103,22 @@ class CombinedRestraints:
 
 
     def setup(self, feats, nbatch):
+        # Batch-mode: reinstall THIS design's restraint state before reading it
+        # (see reset_state/snapshot/restore). For a single-YAML call there is
+        # exactly one snapshot, so this restores the just-parsed state (no-op in
+        # effect); the guard leaves stock behavior unchanged when no record /
+        # snapshot is present.
+        try:
+            record = feats.get("record", [None])
+            if (
+                isinstance(record, (list, tuple))
+                and record
+                and record[0] is not None
+            ):
+                self.restore(record[0].id)
+        except (AttributeError, KeyError, IndexError, TypeError):
+            pass
+
         # for distance
         self.set_feats(feats)
 

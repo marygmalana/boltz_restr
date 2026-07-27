@@ -1097,6 +1097,10 @@ def parse_boltz_schema(  # noqa: C901, PLR0915, PLR0912
     # conformer_restr.set_config(schema.get("conformer_restraints_config", {}))
 
     combined_restr = CombinedRestraints.get_instance()
+    # Batch-mode: isolate this design's restraint state from any previously
+    # parsed YAML in the same process before (re)building it (see
+    # CombinedRestraints.reset_state / snapshot / restore).
+    combined_restr.reset_state()
     combined_restr.set_config(schema.get("restraints_config", {}))
 
     # Parse sequences
@@ -1403,6 +1407,10 @@ def parse_boltz_schema(  # noqa: C901, PLR0915, PLR0912
     # Add inter-chain restraints
     # conformer_restr.link_bonds_by_conf(chains, schema.get("conformer_restraints", {}))
     combined_restr.link_bonds_by_conf(chains, schema.get("combined_restraints", {}))
+    # Batch-mode: snapshot this fully-parsed design's restraint state, keyed by
+    # design id (== YAML stem == Record.id below), so inference can restore
+    # exactly this design's state. See CombinedRestraints.snapshot / restore.
+    combined_restr.snapshot(name)
 
 
     # Create tables
